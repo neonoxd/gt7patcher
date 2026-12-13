@@ -221,6 +221,22 @@ static int add_country(PatchPlan *plan, int country)
     return plan_add(plan, PATCH_OPERATION_COUNTRY, site, expected, payload, sizeof(stub),
                     PATCH_COUNT + 2, "Player country");
 }
+
+/* World Map transitions wait for failed downloads even in Offline Mode.
+ * Check the original 32-bit immediates before committing the patch plan.
+ * Both the resolver timeout and the Vegas retry delays are in microseconds. */
+static const struct
+{
+    uintptr_t address;
+    uint32_t expected, replacement;
+    const char *name;
+} offline_waits[] = {
+    {0x00cf434d, 5000000, 250000, "Offline DNS timeout"}, /* sceNetResolverStartNtoa */
+    {0x00466a44, 100000, 10000, "Vegas download backoff"},
+    {0x00466a5c, 100000, 10000, "Vegas download backoff"},
+};
+enum { OFFLINE_MODE = 0, OFFLINE_WAIT_COUNT = sizeof(offline_waits) / sizeof(offline_waits[0]) };
+
 int build_patch_plan(const Config *c, PatchPlan *plan)
 {
     if (!c || !plan || !valid_config(c))
@@ -249,6 +265,16 @@ int build_patch_plan(const Config *c, PatchPlan *plan)
                                  patch_definitions[j].replacement, patch_definitions[j].length,
                                  i, feature_name(i)))
                         return -1;
+
+            if (i == OFFLINE_MODE)
+            {
+                for (unsigned j = 0; j < OFFLINE_WAIT_COUNT; j++)
+                    if (plan_add(plan, PATCH_OPERATION_BYTES, offline_waits[j].address,
+                                 (const unsigned char *)&offline_waits[j].expected,
+                                 (const unsigned char *)&offline_waits[j].replacement,
+                                 sizeof(uint32_t), i, offline_waits[j].name))
+                        return -1;
+            }
         }
     plan->wheel_runtime = (c->mask & WHEEL_OFFSET_CUSTOM_BIT) != 0;
     if (c->units)
@@ -586,5 +612,5 @@ int initialize_config(const char *root, Config *c)
 const char *feature_name(unsigned i) { return patch_names[i]; }
 const char *feature_note(unsigned i) { return patch_notes[i]; }
 const char *feature_source(unsigned i) { return patch_sources[i]; }
-unsigned feature_count(unsigned i) { return patch_counts[i]; }
+unsigned feature_count(unsigned i) { return patch_counts[i] + (i == OFFLINE_MODE ? OFFLINE_WAIT_COUNT : 0); }
 const char *page_html(void) { return web_page; }

@@ -8,7 +8,7 @@ GT7Patcher is a payload for applying patches to the PS5 version of Gran Turismo 
 
 Included patches as of version 0.41:
 
-- Offline mode
+- Offline mode with shorter network waits when returning to the World Map
 - Power Pack and vehicle DLC unlock
 - Language, unit, and country flag preferences
 - Quick Used and Legend Store Rotation
@@ -35,6 +35,13 @@ Patches only work on a clean version of `PPSA01317` version `01.710.000`. It has
 6. Launch GT7.
 
 The payload and patch engine must be running before GT7 launches. The saved settings and home-screen shortcut persist across reboots, but the payload must be loaded again after each console reboot. Do not run another patch engine at the same time.
+
+## Offline Mode and World Map loading
+
+GT7 can wait for failed downloads when returning from the Garage to the World Map.
+Offline Mode reduces the DNS timeout per attempt from 5 seconds to 250 ms and
+both Vegas download retry delays from 100 ms to 10 ms. The retry count stays
+the same. Other requests that use the same resolver can also time out sooner.
 
 ## Clean older game files
 
