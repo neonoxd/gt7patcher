@@ -33,7 +33,7 @@ typedef struct
 {
     unsigned mask;
     int preset, units, language, country, speed, mass, power, torque, temperature, autostart, important_dismissed;
-    int aspect;
+    int aspect, ignore_version;
 } Config;
 typedef struct
 {

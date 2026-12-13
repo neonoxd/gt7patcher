@@ -36,6 +36,16 @@ Patches only work on a clean version of `PPSA01317` version `01.710.000`. It has
 
 The payload and patch engine must be running before GT7 launches. The saved settings and home-screen shortcut persist across reboots, but the payload must be loaded again after each console reboot. Do not run another patch engine at the same time.
 
+### Game version check
+
+Leave **Ignore the GT7 version check** unchecked unless the same clean
+`PPSA01317` executable is packaged with a different content version.
+The option is below automatic start and takes effect on the next GT7 launch,
+including for live controls. It skips only the version number comparison.
+The title ID, readable version metadata and existing patch checks are still
+required. The payload does not verify the entire executable. Using different
+game code with these offsets can cause crashes or save corruption.
+
 ## Offline Mode and World Map loading
 
 GT7 can wait for failed downloads when returning from the Garage to the World Map.

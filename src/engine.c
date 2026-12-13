@@ -84,6 +84,9 @@ static atomic_int live;
 static atomic_uint launch_requests;
 static atomic_int launch_pid;
 static atomic_int launch_stage;
+/* Live controls use the version decision made for the running game, even
+ * when the user has since changed the settings for the next launch. */
+static atomic_int version_override_pid;
 static pthread_t thread;
 static unsigned char expected_bridge[sizeof(hook_blob)];
 static const char *state_root = "/data/gt7p";
@@ -347,6 +350,11 @@ static int find_module(pid_t pid, const char *needle, Module *out)
     }
     return -1;
 }
+static int game_version_matches(const char *version, int ignore_version)
+{
+    return version[0] && (ignore_version || !strcmp(version, "01.710.000"));
+}
+
 /* 01.710.000 ProgressData singleton. Always resolve the object afresh: heap
  * addresses change between sessions. RTTI and three live balances confirmed
  * this member's identity; native copy methods access it as a separate dword. */
@@ -384,7 +392,8 @@ static int credits_game(pid_t *pid, uintptr_t *base)
             snprintf(diag, sizeof(diag), "pid=%d gai=%d title=%.9s pvs=%d ver=%.9s mm=%d base=%#lx size=%#lx",
                      (int)k->ki_pid, gai, gai ? "?" : app.title_id, pvs, pvs ? "?" : version, mm,
                      mm ? 0UL : (unsigned long)game.mapbase, mm ? 0UL : (unsigned long)game.mapsize);
-            if (!gai && !strcmp(app.title_id, "PPSA01317") && !pvs && !strcmp(version, "01.710.000") &&
+            if (!gai && !strcmp(app.title_id, "PPSA01317") && !pvs &&
+                game_version_matches(version, k->ki_pid == atomic_load(&version_override_pid)) &&
                 !mm && game.mapbase && game.mapsize > 0x066e9650)
             {
                 *pid = k->ki_pid;
@@ -3917,11 +3926,21 @@ static int apply_gt7(pid_t pid, int final_attempt)
         atomic_store(&launch_stage, LAUNCH_NOT_GT7);
         return 0;
     }
-    if (sceShellCoreUtilGetAppLaunchedParamString(app.app_id, "CONTENT_VERSION", version, sizeof(version)) || strcmp(version, "01.710.000"))
+    atomic_store(&version_override_pid, 0);
+    Config config;
+    if (load_config(state_root, &config))
+    {
+        atomic_store(&launch_stage, LAUNCH_CONFIG);
+        if (final_attempt)
+            notify("GT7: could not read saved patch choices. Close GT7 and save again.");
+        return 0;
+    }
+    if (sceShellCoreUtilGetAppLaunchedParamString(app.app_id, "CONTENT_VERSION", version, sizeof(version)) ||
+        !game_version_matches(version, config.ignore_version))
     {
         atomic_store(&launch_stage, LAUNCH_VERSION);
         if (final_attempt)
-            notify("GT7: patches skipped. This payload requires version 01.710.000.");
+            notify("GT7: patches skipped. Could not verify game version 01.710.000.");
         return 0;
     }
     if (main_module(pid, &game) || !game.mapbase)
@@ -3929,14 +3948,6 @@ static int apply_gt7(pid_t pid, int final_attempt)
         atomic_store(&launch_stage, LAUNCH_MODULE);
         if (final_attempt)
             notify("GT7: could not locate the game executable. Close GT7 and retry.");
-        return 0;
-    }
-    Config config;
-    if (load_config(state_root, &config))
-    {
-        atomic_store(&launch_stage, LAUNCH_CONFIG);
-        if (final_attempt)
-            notify("GT7: could not read saved patch choices. Close GT7 and save again.");
         return 0;
     }
     PatchPlan *plan = malloc(sizeof(*plan));
@@ -3990,6 +4001,8 @@ static int apply_gt7(pid_t pid, int final_attempt)
         atomic_store(&launch_stage, LAUNCH_UNCHANGED);
         notify("GT7: all patches are disabled. Launching without changes.");
     }
+    if (config.ignore_version)
+        atomic_store(&version_override_pid, pid);
     return 1;
 }
 static void *patch_service(void *unused)

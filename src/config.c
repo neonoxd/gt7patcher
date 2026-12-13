@@ -54,7 +54,7 @@ _Static_assert(sizeof(aspect_ratios) / sizeof(aspect_ratios[0]) == ASPECT_COUNT,
                "aspect ratio table size must match ASPECT_COUNT");
 static float aspect_value(int i) { return (float)aspect_ratios[i].w / (float)aspect_ratios[i].h; }
 
-Config defaults(void) { return (Config){1, 1, 1, 2, -1, 0, 0, 2, 2, 1, 0, 0, -1}; }
+Config defaults(void) { return (Config){1, 1, 1, 2, -1, 0, 0, 2, 2, 1, 0, 0, -1, 0}; }
 int valid_config(const Config *c)
 {
     return c->mask <= (1U << PATCH_COUNT) - 1 &&
@@ -62,7 +62,8 @@ int valid_config(const Config *c)
            c->language >= -1 && c->language <= 26 && c->country >= -1 && c->country < COUNTRY_COUNT &&
            c->speed >= 0 && c->speed <= 1 &&
            c->mass >= 0 && c->mass <= 1 && c->power >= 0 && c->power <= 2 &&
-           c->torque >= 0 && c->torque <= 2 && c->temperature >= 1 && c->temperature <= 2 && c->autostart >= 0 && c->autostart <= 1 && c->important_dismissed >= 0 && c->important_dismissed <= 1 && c->aspect >= -1 && c->aspect < ASPECT_COUNT;
+           c->torque >= 0 && c->torque <= 2 && c->temperature >= 1 && c->temperature <= 2 && c->autostart >= 0 && c->autostart <= 1 && c->important_dismissed >= 0 && c->important_dismissed <= 1 && c->aspect >= -1 && c->aspect < ASPECT_COUNT &&
+           (c->ignore_version == 0 || c->ignore_version == 1);
 }
 int parse_config(const char *body, Config *c)
 {
@@ -86,12 +87,12 @@ int parse_config(const char *body, Config *c)
         long v = strtol(eq, &end, 10);
         if (*end || v < -1 || v > (long)((1U << PATCH_COUNT) - 1U))
             return -1;
-        const char *keys[] = {"mask", "preset", "units", "language", "speed", "mass", "power", "torque", "temperature", "autostart", "country", "aspect", "important"};
-        int k;
-        for (k = 0; k < 13; k++)
+        const char *keys[] = {"mask", "preset", "units", "language", "speed", "mass", "power", "torque", "temperature", "autostart", "country", "aspect", "important", "ignoreVersion"};
+        unsigned k, count = sizeof(keys) / sizeof(keys[0]);
+        for (k = 0; k < count; k++)
             if (!strcmp(item, keys[k]))
                 break;
-        if (k == 13 || (seen & (1U << k)))
+        if (k == count || (seen & (1U << k)))
             return -1;
         seen |= 1U << k;
         switch (k)
@@ -135,14 +136,16 @@ int parse_config(const char *body, Config *c)
         case 12:
             c->important_dismissed = (int)v;
             break;
+        case 13:
+            c->ignore_version = (int)v;
+            break;
         }
     }
-    /* Accept the full 12-key payload, plus the 9/10/11-key payloads written by
-     * older builds (which had no country and/or aspect field). */
-    unsigned full = (1U << 13) - 1;
+    /* Older clients send a complete prefix of at least nine keys.
+     * Missing trailing options, including ignoreVersion, keep their defaults. */
     if (!(LIVE_SETTINGS_RELEASE_ENABLED))
         c->mask &= ~LIVE_SETTINGS_BIT;
-    return (seen == full || seen == ((1U << 12) - 1) || seen == ((1U << 11) - 1) || seen == ((1U << 10) - 1) || seen == ((1U << 9) - 1)) && valid_config(c) ? 0 : -1;
+    return seen >= ((1U << 9) - 1) && !(seen & (seen + 1)) && valid_config(c) ? 0 : -1;
 }
 /*static void line(FILE *f, uint32_t a, const unsigned char *b, size_t n)
 {
@@ -398,10 +401,11 @@ static int save_config_unlocked(const char *root, const Config *c)
                     "{\n  \"patches\": \"%s\",\n  \"preset\": %d,\n  \"units\": %d,\n"
                     "  \"language\": %d,\n  \"speed\": %d,\n  \"mass\": %d,\n"
                     "  \"power\": %d,\n  \"torque\": %d,\n  \"temperature\": %d,\n"
-                    "  \"autostart\": %d,\n  \"country\": %d,\n  \"aspect\": %d,\n  \"important\": %d\n}\n",
+                    "  \"autostart\": %d,\n  \"country\": %d,\n  \"aspect\": %d,\n  \"important\": %d,\n"
+                    "  \"ignoreVersion\": %d\n}\n",
                     patches, c->preset, c->units, c->language, c->speed, c->mass, c->power,
                     c->torque, c->temperature, c->autostart, c->country, c->aspect,
-                    c->important_dismissed) < 0;
+                    c->important_dismissed, c->ignore_version) < 0;
     if (fflush(f) || fsync(fileno(f)))
         r = -1;
     if (fclose(f) || r || rename(temp, path))
@@ -551,7 +555,7 @@ static int load_config_unlocked(const char *root, Config *c)
     char path[512], json[4096], form[512], sources[512];
     const char *keys[] = {"preset", "units", "language", "speed", "mass", "power",
                           "torque", "temperature", "autostart", "country", "aspect", "important"};
-    long values[12], old_mask;
+    long values[12], old_mask, ignore_version = 0;
     unsigned mask;
     if (snprintf(path, sizeof(path), "%s/config.json", root) >= (int)sizeof(path))
         return -1;
@@ -578,10 +582,12 @@ static int load_config_unlocked(const char *root, Config *c)
     for (unsigned i = 0; i < sizeof(values) / sizeof(values[0]); i++)
         if (json_number(json, keys[i], &values[i]))
             return -1;
+    if (strstr(json, "\"ignoreVersion\"") && json_number(json, "ignoreVersion", &ignore_version))
+        return -1;
     if (snprintf(form, sizeof(form),
-                 "mask=%u&preset=%ld&units=%ld&language=%ld&speed=%ld&mass=%ld&power=%ld&torque=%ld&temperature=%ld&autostart=%ld&country=%ld&aspect=%ld&important=%ld",
+                 "mask=%u&preset=%ld&units=%ld&language=%ld&speed=%ld&mass=%ld&power=%ld&torque=%ld&temperature=%ld&autostart=%ld&country=%ld&aspect=%ld&important=%ld&ignoreVersion=%ld",
                  mask, values[0], values[1], values[2], values[3], values[4], values[5],
-                 values[6], values[7], values[8], values[9], values[10], values[11]) >= (int)sizeof(form))
+                 values[6], values[7], values[8], values[9], values[10], values[11], ignore_version) >= (int)sizeof(form))
         return -1;
     return parse_config(form, c);
 }

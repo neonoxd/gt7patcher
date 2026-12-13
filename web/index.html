@@ -194,6 +194,19 @@
         margin: 14px 0
     }
 
+    #controls .card label {
+        display: block
+    }
+
+    #controls .card label + label {
+        margin-top: 12px
+    }
+
+    #version-warning {
+        text-align: left;
+        margin-left: 24px
+    }
+
     .important-card {
         background: linear-gradient(to bottom, #403638, #342d2f);
         border-color: #765e63;
@@ -919,7 +932,10 @@
             <label for="autostart">
                 <input type="checkbox" id="autostart"> Start the patch engine automatically when this payload runs
             </label>
-            <p class="detail"></p>
+            <label for="ignoreVersion">
+                <input type="checkbox" id="ignoreVersion" aria-describedby="version-warning"> Ignore the GT7 version check
+            </label>
+            <p class="detail" id="version-warning">Only use this if the executable matches 01.710.000. Other builds can crash or corrupt saves.</p>
         </div>
         <div class="actions">
             <div id="status" role="status" aria-live="polite" hidden></div>
@@ -1267,6 +1283,7 @@
         if (!dirty) {
             for (const k of keys) $(k).value = s.config[k];
             $('autostart').checked = Boolean(s.config.autostart);
+            $('ignoreVersion').checked = Boolean(s.config.ignoreVersion);
             importantDismissed = Boolean(s.config.important);
             $('important-warning').hidden = importantDismissed;
             featureOrder.forEach(i => {
@@ -1283,7 +1300,19 @@
     }
     async function read() { if (refreshing) return; refreshing = true; const before = revision; try { const r = await fetch('/api/status', { cache: 'no-store' }); if (!r.ok) throw Error(await r.text()); const result = await r.json(); if (!busy && !halted && before === revision) { render(result); if (!initialStatusShown) { initialStatusShown = true; if (result.message && result.message !== 'GT7 launch requested. The patch engine will apply saved patches as the game starts.') status(result.message) } } } catch (e) { if (!busy && !halted && before === revision) status(e.message, true) } finally { refreshing = false } }
     async function post(path, body, savesSettings = false) { busy = true; revision++; buttons(); try { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-GT7-Token': token }, body }); if (!r.ok) throw Error(await r.text()); const result = await r.json(); if (savesSettings) dirty = false; render(result); status(result.message) } catch (e) { status(e.message, true) } finally { busy = false; buttons() } }
-    function configBody() { const c = { mask: 0, autostart: Number($('autostart').checked), important: Number(importantDismissed) }; document.querySelectorAll('#features input[data-bit]').forEach(input => { if (input.checked) c.mask |= 1 << Number(input.dataset.bit) }); for (const k of keys) c[k] = Number($(k).value); return new URLSearchParams(c).toString() }
+    function configBody() {
+        const c = {
+            mask: 0,
+            autostart: Number($('autostart').checked),
+            ignoreVersion: Number($('ignoreVersion').checked),
+            important: Number(importantDismissed)
+        };
+        document.querySelectorAll('#features input[data-bit]').forEach(input => {
+            if (input.checked) c.mask |= 1 << Number(input.dataset.bit);
+        });
+        for (const k of keys) c[k] = Number($(k).value);
+        return new URLSearchParams(c).toString();
+    }
     $('form').addEventListener('submit', e => { e.preventDefault(); clearTimeout(saveTimer); saveConfig() });
     $('start').onclick = async () => { if (busy || !loaded || halted) return; if (engine || engineActive) { await read(); if (gameRunning && !confirm('GT7 is running. Stopping the engine now leaves the current game unpatched and may prevent automatic restoration. Continue?')) return; post('/api/engine/stop', ''); return; } clearTimeout(saveTimer); busy = true; revision++; buttons(); try { if (dirty) { const saved = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-GT7-Token': token }, body: configBody() }); if (!saved.ok) throw Error(await saved.text()); dirty = false; render(await saved.json()) } const started = await fetch('/api/start', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-GT7-Token': token }, body: '' }); if (!started.ok) throw Error(await started.text()); const result = await started.json(); render(result); status(result.message) } catch (e) { status(e.message, true) } finally { busy = false; buttons() } };
     $('launch-game').onclick = () => post('/api/game/start', '');

@@ -1211,7 +1211,7 @@ static void json_status(int fd)
         n += (size_t)snprintf(body + n, sizeof(body) - n, ",\"launch\":{\"requests\":%u,\"pid\":%d,\"stage\":\"%s\"}", requests, pid, stage);
     }
 #endif
-    n += (size_t)snprintf(body + n, sizeof(body) - n, ",\"config\":{\"mask\":%u,\"preset\":%d,\"units\":%d,\"language\":%d,\"country\":%d,\"speed\":%d,\"mass\":%d,\"power\":%d,\"torque\":%d,\"temperature\":%d,\"autostart\":%d,\"aspect\":%d,\"important\":%d},\"features\":[", config.mask, config.preset, config.units, config.language, config.country, config.speed, config.mass, config.power, config.torque, config.temperature, config.autostart, config.aspect, config.important_dismissed);
+    n += (size_t)snprintf(body + n, sizeof(body) - n, ",\"config\":{\"mask\":%u,\"preset\":%d,\"units\":%d,\"language\":%d,\"country\":%d,\"speed\":%d,\"mass\":%d,\"power\":%d,\"torque\":%d,\"temperature\":%d,\"autostart\":%d,\"aspect\":%d,\"important\":%d,\"ignoreVersion\":%d},\"features\":[", config.mask, config.preset, config.units, config.language, config.country, config.speed, config.mass, config.power, config.torque, config.temperature, config.autostart, config.aspect, config.important_dismissed, config.ignore_version);
     /* Original feature labels and notes contain no JSON quoting characters; verify at generation. */
     for (unsigned i = 0; i < PATCH_COUNT; i++)
         n += (size_t)snprintf(body + n, sizeof(body) - n, "%s{\"name\":\"%s\",\"note\":\"%s\",\"lines\":%u}", i ? "," : "", feature_name(i), feature_note(i), feature_count(i));
